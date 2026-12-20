@@ -10,7 +10,7 @@ const FILE = "boxes.json", options = { access: "private", contentType: "applicat
 async function read() {
   const file = await get(FILE, { access: "private", useCache: false });
   if (!file) return { data: { rev: 0, boxes: Array.from({ length: MIN_BOXES }, (_, i) => newBox(i + 1)) } };
-  return { data: await new Response(file.stream).json(), etag: file.blob.etag };
+  return { data: await new Response(file.stream).json(), etag: file.blob.etag.replace(/^W\//, "") };   // a big file comes compressed with a "weak" tag, which put() never accepts
 }
 
 export async function GET() {
