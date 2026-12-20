@@ -24,7 +24,8 @@ export const inches = mm => String(Math.round(mm / 25.4 * 1000) / 1000);
 // ---- categories
 /** [name, family, words that mean it]. The first match wins, so "lock nut" is checked before "lock" and "motor controller" before "motor". */
 const GROUPS = [
-  ["Inserts & rivets", "fastener", /\b(heat[- ]?set|threaded inserts?|inserts?|riv-?nuts?|nutserts?|rivets?|helicoils?|pem)\b/],
+  ["Threaded inserts", "fastener", /\b(heat[- ]?set|threaded inserts?|inserts?|riv-?nuts?|rivet nuts?|nutserts?|helicoils?|pem)\b/],
+  ["Rivets", "fastener", /\brivets?\b/],
   ["Nuts", "fastener", /\b(nuts?|nylocks?|locknuts?|wing ?nuts?)\b/],
   ["Washers", "fastener", /\b(washers?|shims?)\b/],
   ["Standoffs", "fastener", /\b(stand-?offs?|churros?)\b/],
@@ -43,11 +44,19 @@ const GROUPS = [
   ["Shafts & collars", "motion", /\b(shafts?|collars?|e-?clips?|snap rings?|retaining rings?|dowels?|pins?|keys?|keystock|couplers?|axles?|hex stock|round stock)\b/],
   ["Springs & magnets", "supply", /\b(springs?|magnets?|surgical|bungees?|latex)\b/],
   ["Tape, glue & ties", "supply", /\b(tapes?|glues?|epoxy|loctite|thread ?lock(er)?|adhesives?|zip ?ties?|cable ties?|velcro|grease|lube|lubricant|super ?lube)\b/],
-  ["Tools", "supply", /\b(tools?|drills?|bits?|taps?|allen|hex keys?|wrench(es)?|drivers?|blades?|knives|knife|files?|reamers?|end ?mills?|pliers|calipers?)\b/],
+  ["Tools", "supply", /\b(tools?|screw ?drivers?|drills?|bits?|taps?|allen|hex keys?|wrench(es)?|drivers?|blades?|knives|knife|files?|reamers?|end ?mills?|pliers|calipers?)\b/],
   ["Brackets & plates", "supply", /\b(plates?|angles?|hinges?|clamps?|mounts?|tubes?|end ?caps?)\b/],
-  ["Bolts", "fastener", /\b(bolts?|screws?|shcs|bhcs|fhcs|hhcs|phcs|set ?screws?|grub|threaded rods?|studs?|cap ?screws?)\b/],
+  ["Set screws", "fastener", /\b(set ?screws?|grub)\b/],
+  ["Socket head bolts", "fastener", /\b(shcs|socket ?head|cap ?screws?)\b/],
+  ["Button head bolts", "fastener", /\b(bhcs|button ?head)\b/],
+  ["Flat head bolts", "fastener", /\b(fhcs|flat ?head|countersunk)\b/],
+  ["Pan head bolts", "fastener", /\b(phcs|pan ?head|phillips)\b/],
+  ["Hex head bolts", "fastener", /\b(hhcs|hex (head|bolts?))\b/],
+  ["Other bolts", "fastener", /\b(bolts?|screws?|shcs|bhcs|fhcs|hhcs|phcs|threaded rods?|studs?)\b/],
 ];
-export const GROUP_NAMES = [...new Set(["Bolts", ...GROUPS.map(g => g[0]), "Other parts"])];
+/** Every type, in the order they are put in boxes. */
+export const GROUP_NAMES = [...new Set(["Socket head bolts", "Button head bolts", "Flat head bolts", "Pan head bolts", "Hex head bolts", "Other bolts", "Set screws", ...GROUPS.map(g => g[0]), "Other parts"])];
+const typeRank = bin => { const g = groupOf(bin), i = GROUP_NAMES.indexOf(g); return g === "Not sorted" ? 99 : i < 0 ? 98 : i; };
 const VAGUE = /^(hardware|misc\w*|miscellaneous|others?|other parts|parts?|general|unsorted|not sorted|none|n\/?a|stuff|items?|-|\?)?$/i;
 /** The category of a part: the one given if it is one of ours, else from the words in its name, else the given text. "" when nothing tells. */
 export function categorize(name, given = "") {
@@ -56,8 +65,9 @@ export function categorize(name, given = "") {
   const by = text => GROUPS.find(g => g[2].test(text.toLowerCase()))?.[0];
   return by(name ?? "") ?? by(own) ?? (VAGUE.test(own) ? "" : own);
 }
-const KIND_GROUP = { bolt: "Bolts", spacer: "Spacers", bearing: "Bearings", collar: "Shafts & collars", unsorted: "Not sorted" };
-export const groupOf = bin => KIND_GROUP[bin.kind] ?? (categorize(bin.items[0]?.name, bin.items[0]?.category) || "Other parts");
+const HEAD_GROUP = { SOCKET: "Socket head bolts", BUTTON: "Button head bolts", FLAT: "Flat head bolts" };
+const KIND_GROUP = { spacer: "Spacers", bearing: "Bearings", collar: "Shafts & collars", unsorted: "Not sorted" };
+export const groupOf = bin => KIND_GROUP[bin.kind] ?? HEAD_GROUP[bin.kind === "bolt" && bin.spec.head] ?? (categorize(bin.items[0]?.name, bin.items[0]?.category) || "Other parts");
 export const familyOf = group => group === "Not sorted" ? "unsorted" : GROUPS.find(g => g[0] === group)?.[1] ?? "other";
 
 /** The text on a bin, matching what the Onshape features engrave. */
@@ -70,6 +80,13 @@ export function labelOf({ kind, spec, items }) {
 }
 /** Which side the label goes on. A small plain bin with one part turns its label to the handle. */
 export const sideOf = b => b.kind !== "plain" ? b.side : b.size === "SMALL" && b.slot[0] !== "C" && b.items.length < 2 ? "SHORT" : "LONG";
+/** Turn the label of a small bolt or spacer bin to the handle where it stands, if its parts still fit. Beside the handle the bin lies sideways. */
+export function faceHandle(b) {
+  const side = b.slot[0] === "C" ? "LONG" : "SHORT", have = b.items.reduce((s, i) => s + (i.qty ?? 0), 0);
+  if (b.made || b.size === "LARGE" || b.side === side || !["bolt", "spacer"].includes(b.kind)) return b;
+  const turned = { ...b, side }, now = capacityOf(b).count, then = capacityOf(turned).count;
+  return then && (then >= have || then >= now) ? turned : b;
+}
 /** How many parts a bin holds: { count, why }, or null for a plain bin, where it depends on the part. */
 export const capacityOf = b => b.kind === "plain" || b.kind === "unsorted" ? null : holds(b.kind, b.spec, b.size, b.height, b.side, { layout: b.layout, notch: b.notch });
 
@@ -286,7 +303,7 @@ export function makeBins(items, { spare = 25, thin = false } = {}) {
     if (host) host.items.push(p);
     else { const b = bin(solo, {}, [p]); bins.push(b); open.push(b); }
   }
-  return { bins: pairThin(bins), problems };
+  return { bins: pairThin(bins.sort((a, b) => typeRank(a) - typeRank(b))), problems };
 }
 /** Put thin bins of one size together as bottom + top. One left over becomes a full-height bin. */
 function pairThin(bins) {
@@ -314,22 +331,27 @@ function arrange(free, units) {
     if (!at) return null;
     slots.set(u, at); left.delete(at); left.delete(next(at));
   }
-  const rest = [...left];
+  // two of the small bins go beside the handle, so the rows keep room for large ones
+  const small = units.length - slots.size, beside = [...left].filter(c => c[0] === "C").slice(0, small), rest = [...[...left].filter(c => c[0] !== "C").slice(0, small - beside.length), ...beside];
   for (const u of units.filter(u => u[0].size !== "LARGE")) { if (!rest.length) return null; slots.set(u, rest.shift()); }
   return slots;
 }
+/** What a box is called: the name you gave it, else its number. Two boxes with one name show the number too. */
+export const titleOf = (box, boxes) => !box.name ? `Box ${box.n}` : boxes.some(b => b !== box && b.n !== box.n && b.name === box.name) ? `${box.name} (box ${box.n})` : box.name;
+export const contentsOf = box => { const kinds = [...countGroups(box.bins).keys()]; return kinds.length > 3 ? kinds.slice(0, 2).join(", ") + " and more" : kinds.join(", "); };
 export const newBox = n => ({ n, name: "", place: "", bins: [] });
 
 /** Place units in copies of the boxes. options: { reserve: places to leave empty per box, together: start each kind in a fresh box }. */
 export function placeBins(boxes, units, { reserve = 2, together = false } = {}) {
   const out = boxes.map(b => ({ ...b, bins: b.bins.slice() })), added = new Map(out.map(b => [b, []])), unplaced = [];
-  const fits = (box, u) => { const all = [...added.get(box), u], free = freeCells(box);
+  const fits = (box, ...us) => { const all = [...added.get(box), ...us], free = freeCells(box);
     return free.length - all.reduce((s, x) => s + (x[0].size === "LARGE" ? 2 : 1), 0) >= reserve && arrange(free, all); };
   const empty = b => !b.bins.length && !added.get(b).length;
   const home = {};
   for (const u of units) {
     const kind = groupOf(u[0]), mine = home[kind] ??= out.filter(b => b.bins.some(x => groupOf(x) === kind));   // next to its own kind
-    let box = mine.find(b => fits(b, u)) ?? (together || mine.length ? out.find(b => empty(b) && fits(b, u)) : out.find(b => fits(b, u)))
+    let box = mine.find(b => fits(b, u)) ?? (together || mine.length ? null : out.find(b => fits(b, ...units.filter(x => groupOf(x[0]) === kind))))   // a box with room for all of its kind
+      ?? (together || mine.length ? out.find(b => empty(b) && fits(b, u)) : out.find(b => fits(b, u)))
       ?? (together ? undefined : out.find(b => fits(b, u)));   // fill gaps before opening another box
     if (!box && out.length < MAX_BOXES) { box = newBox(out.length + 1); out.push(box); added.set(box, []); if (!fits(box, u)) box = null; }
     box ??= out.find(b => fits(b, u));
@@ -340,9 +362,7 @@ export function placeBins(boxes, units, { reserve = 2, together = false } = {}) 
   for (const [box, us] of added) {
     if (!us.length) continue;
     const slots = arrange(freeCells(box), us);
-    for (const u of us) for (const b of u) box.bins.push({ ...b, slot: slots.get(u), isNew: true });
-    const kinds = [...countGroups(box.bins).keys()];
-    if (!box.name) box.name = kinds.length > 3 ? kinds.slice(0, 2).join(", ") + " and more" : kinds.join(", ");
+    for (const u of us) for (const b of u) box.bins.push({ ...faceHandle({ ...b, slot: slots.get(u) }), isNew: true });
   }
   return { boxes: out, unplaced: unplaced.flat() };
 }
@@ -358,7 +378,7 @@ export function countGroups(bins) {
 /** Whether a list item is the part in a bin: the same catalog part, else the same part number or name. */
 export function isSame(item, bin, stored) {
   const other = stored.name && recognize(stored);   // a pan head filed in a socket head bin is not a socket head
-  if (item.kind === bin.kind && KIND_GROUP[item.kind] && item.kind !== "unsorted" && !(other && other.kind === "plain" && /head type/.test(other.note)))
+  if (item.kind === bin.kind && item.kind !== "plain" && item.kind !== "unsorted" && !(other && other.kind === "plain" && /head type/.test(other.note)))
     return Object.keys(item.spec).every(k => typeof item.spec[k] === "number" ? Math.abs(item.spec[k] - bin.spec[k]) < 0.1 : item.spec[k] === bin.spec[k]);
   return (!!item.pn && !!stored.pn && squash(item.pn) === squash(stored.pn)) || (!!squash(item.name) && squash(item.name) === squash(stored.name));
 }
@@ -394,6 +414,30 @@ export function canPlace(box, bin) {
 }
 /** Where this bin could go in a box. */
 export const placesFor = (box, bin) => CELLS.filter(slot => canPlace(box, { ...bin, slot }));
+
+/** Move a bin to a place in a box, with its other half if it is stacked. What stood there goes where the bin came from, or to a free place.
+ *  slots: the places to try, best first. Returns { boxes, box, slot, swapped }, or null when there is no room. */
+export function moveBin(boxes, id, n, slots) {
+  const tries = slots.map(slot => {
+    const out = structuredClone(boxes), from = out.find(b => b.bins.some(x => x.id === id)), to = out.find(b => b.n === n), bin = from?.bins.find(x => x.id === id);
+    if (!bin || !to) return null;
+    const old = cellsOf(bin), cells = cellsOf({ ...bin, slot }), stack = from.bins.filter(b => b.slot === bin.slot), size = bin.size;
+    if (!canPlace(newBox(0), { ...bin, slot })) return null;
+    const take = (box, bins) => { box.bins = box.bins.filter(b => !bins.includes(b)); };
+    const put = (box, bins, at) => bins.every(b => canPlace(box, { ...b, slot: at })) && box.bins.push(...bins.map(b => faceHandle({ ...b, slot: at })));
+    take(from, stack);
+    const hit = to.bins.filter(b => cellsOf(b).some(c => cells.includes(c)));
+    take(to, hit);
+    put(to, stack, slot);
+    const moved = [...new Set(hit.map(b => b.slot))].map(s => hit.filter(b => b.slot === s)).sort((a, b) => (b[0].size === "LARGE") - (a[0].size === "LARGE"));
+    for (const bins of moved) {
+      const i = Math.max(0, cells.indexOf(bins[0].slot)), near = [old[i], old[0], ...CELLS].filter(Boolean), left = old[0][0] + (old[0][1] - 1);
+      if (!(bins[0].size === "LARGE" && size === "SMALL" ? [old[0], left, ...CELLS] : near).some(at => put(from, bins, at)) && !CELLS.some(at => put(to, bins, at))) return null;
+    }
+    return { boxes: out, box: to, slot, swapped: hit };
+  }).filter(Boolean);
+  return tries.find(t => !t.swapped.length) ?? tries[0] ?? null;
+}
 
 /** What is wrong with saved data, or "" when it is fine. Runs on the server before every save and on a restored backup. */
 export function checkData(data) {

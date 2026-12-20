@@ -1,11 +1,19 @@
 // One small line drawing per category, 24 x 24, drawn in the text colour.
 const hex = r => `<path d="M${[0, 1, 2, 3, 4, 5].map(i => (12 + r * Math.cos(i * Math.PI / 3)).toFixed(1) + " " + (12 + r * Math.sin(i * Math.PI / 3)).toFixed(1)).join("L")}Z"/>`;
 const ring = r => `<circle cx="12" cy="12" r="${r}"/>`;
+const SHANK = 'M7 10h14v4H7M11 10v4M14 10v4M17 10v4"/>';
 const DRAWINGS = {
-  "Bolts": '<path d="M2 7.5h5v9H2zM7 10h14v4H7M11 10v4M14 10v4M17 10v4"/>',
+  "Socket head bolts": '<path d="M2 7.5h5v9H2z' + SHANK,
+  "Button head bolts": '<path d="M7 7v10C3.5 16.5 2 14.5 2 12s1.5-4.5 5-5z' + SHANK,
+  "Flat head bolts": '<path d="M2 6v12l5-4v-4z' + SHANK,
+  "Pan head bolts": '<path d="M7 7v10H4.5A2.5 2.5 0 0 1 2 14.5v-5A2.5 2.5 0 0 1 4.5 7z' + SHANK,
+  "Hex head bolts": '<path d="M2 6.5h5v11H2zM2 10h5M2 14h5' + SHANK,
+  "Other bolts": '<path d="M2 7.5h5v9H2z' + SHANK,
+  "Set screws": '<path d="M4 9h16v6H4zM8 9v6M12 9v6M16 9v6"/>',
   "Nuts": hex(10) + ring(4.5),
   "Washers": ring(9.5) + ring(4.5),
-  "Inserts & rivets": '<path d="M7 3h10v18H7zM7 8h10M7 12h10M7 16h10M10 3v18M14 3v18"/>',
+  "Rivets": '<path d="M5 8h14c0-3.5-3-5-7-5s-7 1.5-7 5zM9 8v13h6V8"/>',
+  "Threaded inserts": '<path d="M7 3h10v18H7zM7 8h10M7 12h10M7 16h10M10 3v18M14 3v18"/>',
   "Standoffs": '<path d="M5 8h14v8H5zM2 10.5h3M2 13.5h3M19 10.5h3M19 13.5h3M5 12h14"/>',
   "Spacers": ring(9.5) + hex(5),
   "Bearings": ring(10) + ring(4) + '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="19" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',

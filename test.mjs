@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { holds } from "./public/capacity.js";
-import { parseList, recognize, makeBins, placeBins, newBox, findParts, cellsOf, slotName, CELLS, boxCode, canPlace, capacityOf, labelOf, checkData, categorize, topUp, groupOf, merge } from "./public/planner.js";
+import { parseList, recognize, makeBins, placeBins, newBox, findParts, cellsOf, slotName, CELLS, boxCode, canPlace, capacityOf, labelOf, checkData, moveBin, titleOf, categorize, topUp, groupOf, merge } from "./public/planner.js";
 
 const bolt = (thread, inches, head = "SOCKET") => ({ thread, length: inches * 25.4, head });
 for (const [kind, spec, size, height, count, side, options = { notch: true }] of [   // the older spacer counts were taken with the notch
@@ -32,8 +32,8 @@ assert.deepEqual(kinds('#10-32 x 1/2" SHCS, 200\n1/4-20 x 1-1/4 button head,50\n
   ["200|bolt|N10_32 12.7 SOCKET", "50|bolt|Q_20 31.75 BUTTON", "30|bolt|M4 12 FLAT", "90|plain|0"]);
 assert.deepEqual(kinds("25x CAN connectors\nZip ties x 200\nRivets qty: 40"), ["25|plain|0", "200|plain|0", "40|plain|0"]);
 assert.deepEqual(kinds('1/2" 10-32 SHCS,10\n10-32x0.5,5\nM3-0.5 x 10mm,7\n1/2 round collar 1.0 OD,3'), ["10|bolt|N10_32 12.7 SOCKET", "5|bolt|N10_32 12.7 SOCKET", "7|bolt|M3 10 SOCKET", "3|collar|WCP_0798"]);
-for (const [name, want, given] of [["#10-32 nylock nut", "Nuts"], ["1/4-20 heat set insert", "Inserts & rivets"], ["REV Spark Max motor controller", "Electronics"], ["NEO 550", "Motors & servos"], ["NEO motor", "Motors & servos"], ["CANcoder", "Sensors"],
-  ["CAN wire connectors", "Connectors & wire"], ["Zip ties 8 in", "Tape, glue & ties"], ["18T 20DP pinion gear", "Gears"], ["#25 chain master link", "Sprockets & chain"], ["1/2 hex shaft", "Shafts & collars"], ["#8 x 1-1/4 wood screw", "Bolts"],
+for (const [name, want, given] of [["#10-32 nylock nut", "Nuts"], ["1/4-20 heat set insert", "Threaded inserts"], ["3/16 Blind Rivet", "Rivets"], ["1/4-20 rivet nut", "Threaded inserts"], ["10-32 x 1 PHCS", "Pan head bolts", "Bolts"], ["Flat head screwdriver", "Tools"], ["REV Spark Max motor controller", "Electronics"], ["NEO 550", "Motors & servos"], ["NEO motor", "Motors & servos"], ["CANcoder", "Sensors"],
+  ["CAN wire connectors", "Connectors & wire"], ["Zip ties 8 in", "Tape, glue & ties"], ["18T 20DP pinion gear", "Gears"], ["#25 chain master link", "Sprockets & chain"], ["1/2 hex shaft", "Shafts & collars"], ["#8 x 1-1/4 wood screw", "Other bolts"],
   ["Widget", "Sensors", "sensors"], ["Widget", "", "Hardware"], ["Widget", "Swerve", "Swerve"], ["Blue thing", ""], ["air tank", "Pneumatics"], ["Limit switch", "Wheels", "Wheels"]])
   assert.equal(categorize(name, given), want, name);
 assert.equal(recognize({ name: "Blue thing" }).kind, "unsorted");
@@ -46,7 +46,7 @@ assert.match(recognize({ name: "#10-32 SHCS" }).note, /length not found/);
 // names as a shop writes them
 assert.deepEqual(parseList('#10-32 x 1.000" L SHCS (Steel, Black Oxide) (50-Pack)\t4\nStock Bundle* Qty: 2 is Backordered\t2').map(i => [i.name, i.qty, i.note]),
   [['#10-32 x 1.000" L SHCS (Steel, Black Oxide) (50-Pack)', 200, "4 packs of 50"], ["Stock Bundle", 2, "was back-ordered"]]);
-for (const [name, want] of [['#10-32 x 1.000" L SHCS (Steel, Black Oxide) (50-Pack)', "bolt N10_32 25.4 SOCKET"], ['#10-32 x .500" L PHCS Heavy Duty (10-Pack)', "Bolts"], ['0.625" OD Cam Follower (#10-32) (2-Pack)', "Bearings"],
+for (const [name, want] of [['#10-32 x 1.000" L SHCS (Steel, Black Oxide) (50-Pack)', "bolt N10_32 25.4 SOCKET"], ['#10-32 x .500" L PHCS Heavy Duty (10-Pack)', "Pan head bolts"], ['0.625" OD Cam Follower (#10-32) (2-Pack)', "Bearings"],
   ['13.75mm (1/2" Rounded Hex) ID x 1.125" OD x 0.313" WD (Flanged Bearing)', "bearing ROUNDED_HEX_0541_OD1125"], ['0.500" ID x 0.875" OD x 0.281" WD (Radial Bearing)', "bearing ROUND_0500_OD0875"], ['.505" OD x .159" ID Rounded Hex Stock (Oversized 1/2" Hex, 6")', "Shafts & collars"],
   ['.062" WD x #10 ID x .35" OD Battery Locking Washer (20-Pack)', "Washers"], ['2.5" OD x 2.375" ID x 0.0625" Aluminum Round Tube Stock (47")', "Brackets & plates"], ['1/2" Hex Clamping Shaft Collar', "Shafts & collars"], ["Vibra-TITE ThreadLocker VC-3", "Tape, glue & ties"]]) {
   const r = recognize({ name }); assert.equal(r.kind === "plain" ? r.category : [r.kind, ...Object.values(r.spec)].join(" "), want, name);
@@ -81,6 +81,16 @@ for (const thin of [false, true]) for (const reserve of [0, 2, 5]) for (const co
     JSON.parse(boxCode(box));
   }
 }
+// grouped by type, not length, and C1 and C2 are used before the last places in the rows
+{
+  const list = [.25, .5, .75, 1, 1.5].flatMap(l => ["SHCS", "BHCS"].map(h => ({ name: `#10-32 x ${l} ${h}`, qty: 20 }))).concat({ name: "Rivet A", qty: 900, size: [12, 5, 5] }, { name: "Rivet B", qty: 900, size: [12, 5, 5] }).map(i => ({ ...i, ...recognize(i) }));
+  const { boxes } = placeBins([1, 2, 3, 4, 5].map(newBox), makeBins(list).bins), types = boxes.flatMap(b => b.bins).map(b => groupOf(b));
+  assert.deepEqual([...new Set(types)], ["Socket head bolts", "Button head bolts", "Rivets"]);
+  assert.equal(types.join().match(/Socket head bolts(?!,Socket)/g).length, 1, "each type in one run");
+  for (const b of boxes) if (b.bins.filter(x => x.size === "SMALL").length > 1) assert.deepEqual(b.bins.filter(x => x.slot[0] === "C").map(x => x.slot), ["C1", "C2"]);
+  assert.ok(boxes.flatMap(b => b.bins).every(b => b.kind !== "bolt" || b.side === (b.slot[0] === "C" ? "LONG" : "SHORT")), "labels face the handle");
+  assert.ok(boxes.every(b => b.name === ""));
+}
 // every part is kept, to the last piece
 const total = list => list.reduce((s, i) => s + i.qty, 0), kept = makeBins(items).bins.flat().flatMap(b => b.items);
 assert.equal(total(kept), total(items) - 200);
@@ -108,6 +118,25 @@ const one = { ...newBox(1), bins: [bin("A2", "SMALL", "BOTTOM")] };
 assert.ok(canPlace(one, bin("A2", "SMALL", "TOP")) && !canPlace(one, bin("A2")) && !canPlace(one, bin("A1", "LARGE", "TOP")));
 for (const bad of [null, {}, { boxes: [] }, { boxes: [newBox(1), newBox(1)] }, { boxes: [{ ...newBox(1), bins: [bin("A1", "LARGE"), bin("A2")] }] }, { boxes: [{ ...newBox(1), bins: [{ ...bin("A1"), kind: "toString" }] }] }])
   assert.notEqual(checkData(bad), "");
+
+// ---- dragging bins between boxes
+{
+  const S = (id, slot, more) => ({ ...bin(slot), id, ...more }), L = { size: "LARGE" }, at = m => m.boxes.map(b => b.bins.map(x => x.id + x.slot + x.height[0]).sort().join(" "));
+  const rows = [..."AB"].flatMap(r => [1, 2, 3, 4, 5].map(i => r + i)), filled = (n, p) => ({ ...newBox(n), bins: [...rows, "C1", "C2"].map(c => S(p + c.toLowerCase(), c)) });
+  const bs = [{ ...newBox(1), bins: [S("big", "A1", L), S("s", "A3")] }, filled(2, "f")], whole = bs.flatMap(b => b.bins).length;
+  for (const [id, n, slots] of [["s", 2, ["C1"]], ["big", 2, ["B4", "B3"]], ["big", 2, ["B5", "B4"]], ["fa1", 1, ["A2"]], ["big", 1, ["B1"]], ["s", 1, ["A1"]], ["big", 1, ["A2", "A1"]]]) {
+    const m = moveBin(bs, id, n, slots);
+    assert.equal(checkData({ boxes: m.boxes }), "", id); assert.equal(m.boxes.flatMap(b => b.bins).length, whole, "nothing lost");
+    assert.equal(m.box.bins.find(b => b.id === id).slot, m.slot);
+  }
+  assert.equal(at(moveBin(bs, "s", 2, ["C1"]))[0], "bigA1F fc1A3F", "a full box swaps");
+  assert.equal(at(moveBin(bs, "big", 2, ["B4", "B3"]))[0], "fb4A1F fb5A2F sA3F", "two small ones for a large one");
+  assert.equal(moveBin(bs, "big", 2, ["C1"]), null, "no large bin beside the handle");
+  assert.equal(moveBin([filled(1, "f"), { ...newBox(2), bins: [S("big", "A1", L), ...["A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5", "C1", "C2"].map(c => S("g" + c, c))] }], "fc1", 2, ["A1"]), null, "no room for the large one");
+  const pair = [{ ...newBox(1), bins: [S("lo", "A1", { height: "BOTTOM" }), S("hi", "A1", { height: "TOP" })] }, newBox(2)];
+  assert.equal(at(moveBin(pair, "hi", 2, ["B2"]))[1], "hiB2T loB2B", "a stack moves together");
+  assert.deepEqual([{ n: 1, name: "" }, { n: 2, name: "Rivets" }, { n: 3, name: "Nuts" }, { n: 4, name: "Nuts" }].map((b, _, all) => titleOf(b, all)), ["Box 1", "Rivets", "Nuts (box 3)", "Nuts (box 4)"]);
+}
 
 // ---- unsorted parts and purchases
 const pick = (text, thin) => makeBins(parseList(text).map(i => ({ ...i, ...recognize(i) })), { thin }).bins.map(u => u.map(b => `${b.size} ${b.height} ${b.items.map(i => i.qty).join("+")}`).join(" / "));
