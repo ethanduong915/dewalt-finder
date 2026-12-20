@@ -15,17 +15,9 @@ let draft = null;    // the list being imported: { mode: "import" or "buy", item
 // ---- loading and saving
 async function load() {
   const r = await fetch("/api/boxes"), body = await r.json();
-  if (r.status === 401) { signIn(); throw new SignedOut(); }
   if (!r.ok) throw new Error(body.error);
   data = body;
   document.body.classList.toggle("readonly", !data.canEdit);
-}
-class SignedOut extends Error {}
-/** The hosted copy asks for its code first. The copy on your computer never does. */
-function signIn(wrong = "") {
-  document.body.classList.add("locked");
-  view.innerHTML = `<form id="signin" class="panel"><h1>DeWalt Finder</h1><label class="field">Access code<input type="password" name="code" autocomplete="current-password" required autofocus></label>
-    ${wrong ? `<p class="bad" role="alert">${esc(wrong)}</p>` : ""}<button class="main">Open</button></form>`;
 }
 async function save(boxes, message, undo = true) {
   const before = data.boxes, wrong = checkData({ boxes });
@@ -35,7 +27,6 @@ async function save(boxes, message, undo = true) {
     r = await fetch("/api/boxes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev: data.rev, boxes }) });
     body = await r.json();
   } catch { toast("Not saved: no answer from the app. Check that it is still running and that you are online, then retry."); return false; }
-  if (r.status === 401) { toast("Not saved: you were signed out."); signIn(); return false; }
   if (r.status === 409) {
     await load(); render();
     toast("Not saved: the boxes were changed in another window. This page now shows the latest. Please redo your change.");
@@ -327,14 +318,6 @@ const actions = {
 document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el) actions[el.dataset.act](el); });
 
 // ---- changed fields
-document.addEventListener("submit", async e => {
-  if (e.target.id !== "signin") return;
-  e.preventDefault();
-  const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: new FormData(e.target).get("code") }) }).catch(() => null);
-  if (!r?.ok) return signIn(r ? (await r.json()).error : "No connection. Try again.");
-  document.body.classList.remove("locked");
-  await load(); render();
-});
 const whole = v => v === "" ? null : Math.max(0, Math.round(+v) || 0);
 document.addEventListener("change", async e => {
   const el = e.target, d = el.dataset, value = el.type === "checkbox" ? el.checked : el.value;
@@ -378,4 +361,4 @@ for (const type of ["dragover", "dragleave", "drop"]) document.addEventListener(
 });
 
 try { await load(); if (location.hash.startsWith("#find/")) q.value = asked(); render(); }
-catch (e) { if (!(e instanceof SignedOut)) { console.error(e); view.innerHTML = "<h1>Can't reach the app</h1><p>Start it again with “Start DeWalt Finder”, then reload this page.</p>"; } }
+catch (e) { console.error(e); view.innerHTML = "<h1>Can't reach the app</h1><p>Start it again with “Start DeWalt Finder”, then reload this page.</p>"; }

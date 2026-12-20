@@ -13,7 +13,7 @@ Needs [Node.js](https://nodejs.org) 20.11 or newer. Double-click `Start DeWalt F
 
 ## Hosted on Vercel
 
-The hosted copy keeps its own boxes in a private Vercel Blob store and opens with one shared code. It needs a Blob store connected to the project and a `SITE_CODE` setting of 8 or more characters. To bring boxes over, use *Save a backup file* on one copy and *Open a backup file* on the other.
+The hosted copy keeps its own boxes in a private Vercel Blob store. It needs a Blob store connected to the project. There is no sign-in: anyone with the address can see and change the boxes. The store keeps a copy of the boxes from before each day's first change. To bring boxes over, use *Save a backup file* on one copy and *Open a backup file* on the other.
 
 ## Checks
 

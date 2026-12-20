@@ -113,6 +113,8 @@ const buy = text => parseList(text).map(i => ({ ...i, ...recognize(i) })), sum =
 const top = topUp(boxes, buy('10-32 x .5 SHCS, 50\nWCP-0799 collar, 100\nCANcoder, 2\nBlue thing, 9'));
 assert.equal(sum(top.boxes) - sum(boxes), 50 + 31 - 12 + 2, "the collar bin holds 31 and had 12");
 assert.deepEqual(top.left.map(i => [i.name, i.qty]), [["WCP-0799 collar", 81], ["Blue thing", 9]]);
+for (const bad of [{ thread: "toString", length: 25, head: "SOCKET" }, { thread: "M5", length: "25", head: "SOCKET" }, { thread: ["M5"], length: 25, head: "SOCKET" }])
+  assert.match(checkData({ boxes: [{ ...newBox(1), bins: [{ id: "a", kind: "bolt", spec: bad, size: "SMALL", height: "FULL", side: "LONG", slot: "A1", items: [] }] }] }), /damaged/);
 const pan = [{ ...newBox(1), bins: [{ id: "p", kind: "bolt", spec: { thread: "N10_32", length: 25.4, head: "SOCKET" }, size: "SMALL", height: "FULL", side: "LONG", slot: "A1", items: [{ name: '#10-32 x 1" PHCS', qty: 4 }] }] }];
 assert.equal(topUp(pan, buy('10-32 x 1 SHCS, 5')).added.length, 0, "a pan head is not topped up with socket heads");
 assert.equal(checkData({ boxes: top.boxes }), "");

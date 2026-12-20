@@ -1,7 +1,10 @@
 // The hosted copy of server.mjs's /api/boxes: the same checks, with the boxes in a private Vercel Blob store.
 import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { checkData, newBox, MIN_BOXES } from "../public/planner.js";
-import { isSignedIn, reply, isOwnPage } from "./_auth.js";
+
+const reply = (status, body) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+/** A change must come from our own page, not from another website. */
+const isOwnPage = req => req.headers.get("content-type") === "application/json" && req.headers.get("origin") === new URL(req.url).origin;
 
 const FILE = "boxes.json", options = { access: "private", contentType: "application/json", addRandomSuffix: false };
 async function read() {
@@ -10,13 +13,11 @@ async function read() {
   return { data: await new Response(file.stream).json(), etag: file.blob.etag };
 }
 
-export async function GET(req) {
-  if (!isSignedIn(req)) return reply(401, { error: "Sign in first." });
+export async function GET() {
   return reply(200, { ...(await read()).data, canEdit: true });
 }
 
 export async function PUT(req) {
-  if (!isSignedIn(req)) return reply(401, { error: "Sign in first." });
   if (!isOwnPage(req)) return reply(403, { error: "Changes are only allowed from the app's own page." });
   const next = await req.json().catch(() => null), wrong = checkData(next);
   if (wrong) return reply(400, { error: wrong });

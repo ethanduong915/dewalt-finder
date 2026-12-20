@@ -398,7 +398,9 @@ export const placesFor = (box, bin) => CELLS.filter(slot => canPlace(box, { ...b
 /** What is wrong with saved data, or "" when it is fine. Runs on the server before every save and on a restored backup. */
 export function checkData(data) {
   const text = (v, max = 300) => v == null || (typeof v === "string" && v.length <= max), one = (v, list) => list.includes(v);
-  const good = { bolt: s => s.thread in THREADS && s.head in HEADS && s.length >= 2 && s.length <= 150, spacer: s => s.spacer in SPACERS, bearing: s => s.bearing in BEARINGS, collar: s => s.collar in COLLARS, plain: () => true, unsorted: () => true };
+  const own = (list, k) => typeof k === "string" && Object.hasOwn(list, k);
+  const good = { bolt: s => own(THREADS, s.thread) && own(HEADS, s.head) && typeof s.length === "number" && s.length >= 2 && s.length <= 150, spacer: s => own(SPACERS, s.spacer), bearing: s => own(BEARINGS, s.bearing), collar: s => own(COLLARS, s.collar),
+    plain: s => s.quarters == null || Number.isInteger(s.quarters), unsorted: () => true };
   if (!Array.isArray(data?.boxes) || data.boxes.length < 1 || data.boxes.length > MAX_BOXES) return "This is not a DeWalt Finder file.";
   const seen = new Set();
   for (const box of data.boxes) {
@@ -406,7 +408,7 @@ export function checkData(data) {
     seen.add(box.n);
     for (const b of box.bins) {
       const ok = typeof b?.id === "string" && /^[\w-]{1,40}$/.test(b.id) && !seen.has(b.id) && Object.hasOwn(good, b.kind) && b.spec && good[b.kind](b.spec)
-        && one(b.size, ["SMALL", "LARGE"]) && one(b.height, ["FULL", "BOTTOM", "TOP"]) && one(b.side, ["LONG", "SHORT"]) && (b.layout == null || b.layout in LAYOUTS) && (b.notch == null || typeof b.notch === "boolean") && typeof b.slot === "string"
+        && one(b.size, ["SMALL", "LARGE"]) && one(b.height, ["FULL", "BOTTOM", "TOP"]) && one(b.side, ["LONG", "SHORT"]) && (b.layout == null || own(LAYOUTS, b.layout)) && (b.notch == null || typeof b.notch === "boolean") && typeof b.slot === "string"
         && Array.isArray(b.items) && b.items.every(i => i && typeof i.name === "string" && i.name.length <= 300 && [i.pn, i.note, i.category].every(v => text(v)) && (i.qty == null || (Number.isInteger(i.qty) && i.qty >= 0)) && (i.quarters == null || one(i.quarters, [1, 2, 3, 4, 8])));
       if (!ok) return `A bin in box ${box.n} is damaged.`;
       seen.add(b.id);
