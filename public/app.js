@@ -220,7 +220,7 @@ function pageImport(mode) {
     <div class="panel row end">
       <label class="field">Extra room for more parts<select data-o="spare">${options([[0, "None"], [10, "10%"], [25, "25%"], [50, "50%"], [100, "Double"]], o.spare)}</select></label>
       <label class="field">Places left empty in each box<select data-o="reserve">${options([0, 1, 2, 3, 4, 5, 6].map(n => [n, n]), o.reserve)}</select></label>
-      <label class="tick"><input type="checkbox" data-o="thin" ${o.thin ? "checked" : ""}> Thin bins, two stacked in one place (not for plain bins)</label>
+      <label class="tick"><input type="checkbox" data-o="thin" ${o.thin ? "checked" : ""}> Thin bins, two stacked in one place (bolts, spacers, and small bearings and collars)</label>
       <label class="tick"><input type="checkbox" data-o="together" ${o.together ? "checked" : ""}> Start each kind of part in its own box</label>
     </div>
     ${plan.added.length ? `<h2>Added to bins you have</h2><ul class="adds">${plan.added.map(a => `<li><b>+${a.qty}</b> ${esc(a.name)} <span class="soft">Box ${a.box}, ${slotName(a.bin)}${capacityOf(a.bin) ? "" : ". Check that it still fits"}</span></li>`).join("")}</ul>` : ""}
