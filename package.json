@@ -1,0 +1,12 @@
+{
+  "name": "dewalt-finder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs --open",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.0"
+  }
+}

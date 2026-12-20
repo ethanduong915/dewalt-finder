@@ -1,0 +1,6 @@
+data/
+.env*
+server.mjs
+test.mjs
+*.cmd
+sample-list.csv
