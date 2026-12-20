@@ -285,11 +285,14 @@ export function makeBins(items, { spare = 25, thin = false } = {}) {
   }
   for (const list of same.values()) {
     const it = list[0], have = list.reduce((s, i) => s + (i.qty || 1), 0), need = Math.ceil(have * (1 + spare / 100));
+    const short = it.kind === "bolt" && it.spec.length < 25.5;   // up to 1": always one place, however many there are
     const pick = heights => {   // the small bin if it holds everything, else whichever holds more
       const [s, l] = ["SMALL", "LARGE"].map(size => ({ size, ...best(it.kind, it.spec, size, heights, need) }));
-      return s.count >= need ? s : l.count >= need ? l : s.count >= have || s.count >= l.count ? s : l;
+      return s.count >= need || (short && s.count) ? s : l.count >= need ? l : s.count >= have || s.count >= l.count ? s : l;
     };
-    const half = thin ? pick(["BOTTOM", "TOP"]) : { count: 0 }, { size, side, count } = half.count ? half : pick(["FULL"]);
+    let half = thin ? pick(["BOTTOM", "TOP"]) : { count: 0 };
+    if (short && half.count < need) half = { count: 0 };   // a full-height small bin holds more in the same place
+    const { size, side, count } = half.count ? half : pick(["FULL"]);
     if (!count) { problems.push(`${it.name} does not fit a labelled bin, so it got a plain one.`); plain.push(...list.map(i => ({ q: 8, part: partOf(i) }))); continue; }
     bins.push(bin(it, { size, side, height: half.count ? "THIN" : "FULL" }, list.map(partOf)));
   }

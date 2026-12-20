@@ -66,8 +66,10 @@ for (const thin of [false, true]) for (const reserve of [0, 2, 5]) for (const co
   const known = bins.flat().filter(b => b.kind !== "plain");
   assert.equal(new Set(known.map(b => labelOf(b))).size, known.length, "one bin per part, also when a list names it twice");
   for (const b of known) assert.ok(capacityOf(b).count > 0, labelOf(b));
-  // thin: every bin that can be is, but for one odd bin per size without a partner
-  if (thin) assert.ok(known.filter(b => b.height === "FULL").length <= 2, known.map(b => b.height).join()); else assert.ok(known.every(b => b.height === "FULL"));
+  // thin: every bin that can be is, but for short bolts with many pieces and one odd bin per size without a partner
+  const canThin = b => !(b.kind === "bolt" && b.spec.length < 25.5) && ["BOTTOM", "TOP"].every(h => holds(b.kind, b.spec, "LARGE", h).count);
+  const whole = known.filter(b => b.height === "FULL" && canThin(b)).map(b => b.size);
+  if (thin) assert.equal(new Set(whole).size, whole.length, whole.join()); else assert.ok(known.every(b => b.height === "FULL"));
   const { boxes, unplaced } = placeBins([1, 2, 3, 4, 5].map(newBox), bins, { reserve });
   assert.equal(unplaced.length, 0);
   assert.equal(boxes.flatMap(b => b.bins).length, bins.flat().length);
@@ -140,8 +142,9 @@ for (const bad of [null, {}, { boxes: [] }, { boxes: [newBox(1), newBox(1)] }, {
 
 // ---- unsorted parts and purchases
 const pick = (text, thin) => makeBins(parseList(text).map(i => ({ ...i, ...recognize(i) })), { thin }).bins.map(u => u.map(b => `${b.size} ${b.height} ${b.items.map(i => i.qty).join("+")}`).join(" / "));
-assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20'), ["LARGE FULL 400+20", "LARGE FULL 250"]);
-assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20', true), ["LARGE BOTTOM 400+20 / LARGE TOP 250"]);
+assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20'), ["SMALL FULL 400+20", "LARGE FULL 250"]);
+assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20', true), ["SMALL FULL 400+20", "LARGE FULL 250"], "a bolt up to 1 inch takes one place, however many there are");
+assert.deepEqual(pick("#10-32 x .5 SHCS,20\n#10-32 x .75 SHCS,20", true), ["SMALL BOTTOM 20 / SMALL TOP 20"], "a few short bolts still get thin bins");
 const odd = makeBins([{ name: "Blue thing", qty: 3, ...recognize({ name: "Blue thing" }) }, { name: "Red thing", qty: 3, ...recognize({ name: "Red thing" }) }]).bins.flat();
 assert.deepEqual(odd.map(b => [b.kind, b.items.length]), [["unsorted", 1], ["unsorted", 1]], "unsorted parts never share a bin");
 assert.deepEqual(JSON.parse(boxCode({ ...newBox(2), bins: [{ ...odd[0], slot: "A1" }] })).bins[0], { k: "plain", c: "A1", s: "SMALL", h: "FULL", r: "LONG", n: "NOT SORTED Blue thing", i: [], x: 1 });
