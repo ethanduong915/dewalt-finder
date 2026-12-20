@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { holds } from "./public/capacity.js";
-import { parseList, recognize, makeBins, placeBins, newBox, findParts, cellsOf, slotName, CELLS, boxCode, canPlace, capacityOf, labelOf, checkData, categorize, topUp, groupOf } from "./public/planner.js";
+import { parseList, recognize, makeBins, placeBins, newBox, findParts, cellsOf, slotName, CELLS, boxCode, canPlace, capacityOf, labelOf, checkData, categorize, topUp, groupOf, merge } from "./public/planner.js";
 
 const bolt = (thread, inches, head = "SOCKET") => ({ thread, length: inches * 25.4, head });
 for (const [kind, spec, size, height, count, side, options = { notch: true }] of [   // the older spacer counts were taken with the notch
@@ -63,7 +63,11 @@ for (const thin of [false, true]) for (const reserve of [0, 2, 5]) for (const co
   const list = Array.from({ length: copies }, () => items).flat();
   const { bins, problems } = makeBins(list, { spare: 30, thin });
   assert.equal(problems.length, copies, "only the 200 mm zip ties do not fit");
-  for (const b of bins.flat()) if (b.kind !== "plain") assert.ok(capacityOf(b).count >= Math.floor(b.items[0].qty * 1.3), `${labelOf(b)} for ${b.items[0].qty}`);
+  const known = bins.flat().filter(b => b.kind !== "plain");
+  assert.equal(new Set(known.map(b => labelOf(b))).size, known.length, "one bin per part, also when a list names it twice");
+  for (const b of known) assert.ok(capacityOf(b).count > 0, labelOf(b));
+  // thin: every bin that can be is, but for one odd bin per size without a partner
+  if (thin) assert.ok(known.filter(b => b.height === "FULL").length <= 2, known.map(b => b.height).join()); else assert.ok(known.every(b => b.height === "FULL"));
   const { boxes, unplaced } = placeBins([1, 2, 3, 4, 5].map(newBox), bins, { reserve });
   assert.equal(unplaced.length, 0);
   assert.equal(boxes.flatMap(b => b.bins).length, bins.flat().length);
@@ -106,13 +110,16 @@ for (const bad of [null, {}, { boxes: [] }, { boxes: [newBox(1), newBox(1)] }, {
   assert.notEqual(checkData(bad), "");
 
 // ---- unsorted parts and purchases
+const pick = (text, thin) => makeBins(parseList(text).map(i => ({ ...i, ...recognize(i) })), { thin }).bins.map(u => u.map(b => `${b.size} ${b.height} ${b.items.map(i => i.qty).join("+")}`).join(" / "));
+assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20'), ["LARGE FULL 400+20", "LARGE FULL 250"]);
+assert.deepEqual(pick('#10-32 x 2.25 BHCS (50-Pack),5\n#10-32 x .75 BHCS (50-Pack),8\n#10-32 x 3/4 button head,20', true), ["LARGE BOTTOM 400+20 / LARGE TOP 250"]);
 const odd = makeBins([{ name: "Blue thing", qty: 3, ...recognize({ name: "Blue thing" }) }, { name: "Red thing", qty: 3, ...recognize({ name: "Red thing" }) }]).bins.flat();
 assert.deepEqual(odd.map(b => [b.kind, b.items.length]), [["unsorted", 1], ["unsorted", 1]], "unsorted parts never share a bin");
 assert.deepEqual(JSON.parse(boxCode({ ...newBox(2), bins: [{ ...odd[0], slot: "A1" }] })).bins[0], { k: "plain", c: "A1", s: "SMALL", h: "FULL", r: "LONG", n: "NOT SORTED Blue thing", i: [], x: 1 });
 const buy = text => parseList(text).map(i => ({ ...i, ...recognize(i) })), sum = bs => bs.flatMap(b => b.bins).flatMap(b => b.items).reduce((s, i) => s + (i.qty ?? 0), 0);
 const top = topUp(boxes, buy('10-32 x .5 SHCS, 50\nWCP-0799 collar, 100\nCANcoder, 2\nBlue thing, 9'));
-assert.equal(sum(top.boxes) - sum(boxes), 50 + 31 - 12 + 2, "the collar bin holds 31 and had 12");
-assert.deepEqual(top.left.map(i => [i.name, i.qty]), [["WCP-0799 collar", 81], ["Blue thing", 9]]);
+assert.equal(sum(top.boxes) - sum(boxes), 50 + 100 + 2, "everything bought is counted");
+assert.deepEqual(top.left.map(i => [i.name, i.qty]), [["Blue thing", 9]], "more than a bin holds does not make a second bin");
 for (const bad of [{ thread: "toString", length: 25, head: "SOCKET" }, { thread: "M5", length: "25", head: "SOCKET" }, { thread: ["M5"], length: 25, head: "SOCKET" }])
   assert.match(checkData({ boxes: [{ ...newBox(1), bins: [{ id: "a", kind: "bolt", spec: bad, size: "SMALL", height: "FULL", side: "LONG", slot: "A1", items: [] }] }] }), /damaged/);
 const pan = [{ ...newBox(1), bins: [{ id: "p", kind: "bolt", spec: { thread: "N10_32", length: 25.4, head: "SOCKET" }, size: "SMALL", height: "FULL", side: "LONG", slot: "A1", items: [{ name: '#10-32 x 1" PHCS', qty: 4 }] }] }];
@@ -120,5 +127,18 @@ assert.equal(topUp(pan, buy('10-32 x 1 SHCS, 5')).added.length, 0, "a pan head i
 assert.equal(checkData({ boxes: top.boxes }), "");
 for (const b of boxes.flatMap(b => b.bins)) if (b.kind === "plain") assert.equal(new Set(b.items.map(i => i.category)).size, 1, "one category per bin");
 assert.ok(findParts(boxes, "Sensors").length === 2 && groupOf({ kind: "collar" }) === "Shafts & collars");
-console.log("import, layout, purchases and search checked");
+// ---- two tabs changing the same boxes
+const B = (id, slot, more = {}) => ({ id, kind: "plain", spec: {}, size: "SMALL", height: "FULL", side: "LONG", slot, items: [{ name: id, qty: 1 }], ...more });
+const five = bins => [1, 2, 3, 4, 5].map(n => ({ ...newBox(n), bins: bins[n] ?? [] })), where = bs => bs.flatMap(b => b.bins.map(x => `${b.n}${x.slot}${x.id}`)).sort().join(" ");
+const was = five({ 1: [B("a", "A1"), B("b", "A2")] });
+const join = (mine, theirs) => { const got = merge(was, five(mine), five(theirs)); assert.equal(checkData({ boxes: got }), ""); return got; };
+assert.equal(where(join({ 1: [B("a", "A1"), B("b", "A2"), B("c", "A3")] }, { 1: [B("a", "A1"), B("b", "A2"), B("d", "A3")] })), "1A1a 1A2b 1A3d 1A4c", "both new bins stay, in their own places");
+assert.equal(where(join({ 1: [B("b", "A2")] }, { 1: [B("a", "A1"), B("b", "B1")] })), "1B1b", "one removes, the other moves");
+assert.equal(where(join({}, { 1: [B("a", "A1"), B("b", "A2"), B("d", "A3")] })), "1A3d", "delete all leaves what was added meanwhile");
+const two = join({ 1: [B("a", "A1", { made: true }), B("b", "A2")] }, { 1: [B("a", "A1", { notch: true }), B("b", "A2")] })[0].bins[0];
+assert.ok(two.made && two.notch, "two settings of one bin");
+assert.equal(where(merge(was, five({ 1: [B("a", "A1"), B("b", "A2"), B("c", "B1", { size: "LARGE", height: "BOTTOM" }), B("e", "B1", { size: "LARGE", height: "TOP" })] }), five({ 1: [B("a", "A1"), B("b", "A2"), B("d", "B1")] }))), "1A1a 1A2b 1A3c 1A3e 1B1d", "a thin pair moves together");
+const full = five({ 1: CELLS.map(c => B("f" + c, c)), 2: CELLS.map(c => B("g" + c, c)), 3: CELLS.map(c => B("h" + c, c)), 4: CELLS.map(c => B("i" + c, c)), 5: CELLS.map(c => B("j" + c, c)) });
+assert.equal(merge(five({}), five({ 1: [B("new", "A1")] }), full).at(-1).bins[0].id, "new", "no room left: a new box");
+console.log("import, layout, purchases, tabs and search checked");
 for (const b of boxes) if (b.bins.length) console.log(b.n, b.name, "|", b.bins.map(x => `${slotName(x)} ${x.size[0]} ${labelOf(x)}${capacityOf(x) ? ` (${x.items[0].qty}/${capacityOf(x).count})` : ""}`).join("; "));

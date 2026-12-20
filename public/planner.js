@@ -247,49 +247,44 @@ export function quartersFor(size, need) {
   return Math.max(q, least);
 }
 
-/** Bins for the items, not yet placed. options: { spare: extra room in %, thin: stack thin bins }. */
+/** Bins for the items, not yet placed: one bin per part, never copies of it. What a bin cannot hold stays in its packs.
+ *  options: { spare: extra room in %, thin: bolts, spacers, bearings and collars get half-height bins }. */
 export function makeBins(items, { spare = 25, thin = false } = {}) {
   const bins = [], problems = [], plain = [], order = Object.keys(KINDS);
   const threads = Object.keys(THREADS), rank = i => [order.indexOf(i.kind), i.kind === "bolt" ? threads.indexOf(i.spec.thread) * 1000 + i.spec.length : 0];
-  const bin = (item, props, part) => ({ id: newId(), kind: item.kind, spec: item.spec, size: "SMALL", height: "FULL", side: "LONG", made: false, ...props, items: [part] });
+  const bin = (item, props, parts) => ({ id: newId(), kind: item.kind, spec: item.spec, size: "SMALL", height: "FULL", side: "LONG", made: false, ...props, items: parts });
+  const partOf = it => ({ name: it.name, qty: it.qty, pn: it.pn, note: it.note, category: it.category });
+  const same = new Map();   // the same bolt on two lines of a list shares one bin
   for (const it of items.slice().sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1])) {
-    const need = Math.ceil((it.qty || 1) * (1 + spare / 100)), part = { name: it.name, qty: it.qty, pn: it.pn, note: it.note, category: it.category };
     if (it.kind === "plain" || it.kind === "unsorted") {
-      const q = it.spec.quarters || quartersFor(it.size, need);
+      const q = it.spec.quarters || quartersFor(it.size, Math.ceil((it.qty || 1) * (1 + spare / 100)));
       if (!q) problems.push(`${it.name} is too long for any bin (${Math.round(it.size[0])} mm).`);
-      else if (it.kind === "unsorted") {   // a red bin of its own: nothing in it to keep two parts apart
-        const n = Math.ceil(q / 8);
-        for (let i = 0; i < n; i++) bins.push(bin(it, { spec: {}, size: q > 4 ? "LARGE" : "SMALL" }, { ...part, qty: i ? 0 : part.qty }));
-      }
-      else plain.push({ q, part });
+      else if (it.kind === "unsorted") bins.push(bin(it, { spec: {}, size: q > 4 ? "LARGE" : "SMALL" }, [partOf(it)]));   // a red bin of its own: nothing in it to keep two parts apart
+      else plain.push({ q: q > 4 ? 8 : q, part: partOf(it) });
       continue;
     }
-    const s = best(it.kind, it.spec, "SMALL", ["FULL"], need), l = best(it.kind, it.spec, "LARGE", ["FULL"], need);
-    if (!s.count && !l.count) { problems.push(`${it.name} does not fit a labelled bin, so it got a plain one.`); plain.push({ q: 8, part }); continue; }
-    if (thin) {
-      const pair = ["BOTTOM", "TOP"], hs = best(it.kind, it.spec, "SMALL", pair, need), hl = best(it.kind, it.spec, "LARGE", pair, need);
-      if (hs.count >= need) { bins.push(bin(it, { height: "THIN", side: hs.side }, part)); continue; }
-      if (s.count < need && hl.count >= need) { bins.push(bin(it, { size: "LARGE", height: "THIN" }, part)); continue; }
-    }
-    const ns = s.count ? Math.ceil(need / s.count) : Infinity, nl = l.count ? Math.ceil(need / l.count) : Infinity, useLarge = nl * 2 <= ns;
-    const n = useLarge ? nl : ns;
-    for (let i = 0; i < n; i++) {
-      const share = it.qty == null ? null : Math.floor(it.qty / n) + (i < it.qty % n ? 1 : 0);
-      bins.push(bin(it, useLarge ? { size: "LARGE" } : { side: s.side }, { ...part, qty: share }));
-    }
+    const key = [it.kind, ...Object.values(it.spec).map(v => typeof v === "number" ? v.toFixed(1) : v)].join();
+    if (same.has(key)) same.get(key).push(it); else same.set(key, [it]);
+  }
+  for (const list of same.values()) {
+    const it = list[0], have = list.reduce((s, i) => s + (i.qty || 1), 0), need = Math.ceil(have * (1 + spare / 100));
+    const pick = heights => {   // the small bin if it holds everything, else whichever holds more
+      const [s, l] = ["SMALL", "LARGE"].map(size => ({ size, ...best(it.kind, it.spec, size, heights, need) }));
+      return s.count >= need ? s : l.count >= need ? l : s.count >= have || s.count >= l.count ? s : l;
+    };
+    const half = thin ? pick(["BOTTOM", "TOP"]) : { count: 0 }, { size, side, count } = half.count ? half : pick(["FULL"]);
+    if (!count) { problems.push(`${it.name} does not fit a labelled bin, so it got a plain one.`); plain.push(...list.map(i => ({ q: 8, part: partOf(i) }))); continue; }
+    bins.push(bin(it, { size, side, height: half.count ? "THIN" : "FULL" }, list.map(partOf)));
   }
   // plain parts share small bins in quarter steps, the same category together
   const open = [], solo = { kind: "plain", spec: {} };
   plain.sort((a, b) => (a.part.category ?? "").localeCompare(b.part.category ?? "") || b.q - a.q);
   for (const { q, part } of plain) {
-    for (let left = q, first = true; left > 0; first = false) {
-      const take = left > 4 ? 8 : left, p = { ...part, quarters: take, qty: first ? part.qty : 0 };
-      left -= take;
-      if (take === 8) { bins.push(bin(solo, { size: "LARGE" }, p)); continue; }
-      const host = open.find(b => b.items[0].category === part.category && b.items.reduce((s, i) => s + i.quarters, 0) + take <= 4);
-      if (host) host.items.push(p);
-      else { const b = bin(solo, {}, p); bins.push(b); open.push(b); }
-    }
+    const p = { ...part, quarters: q };
+    if (q === 8) { bins.push(bin(solo, { size: "LARGE" }, [p])); continue; }
+    const host = open.find(b => b.items[0].category === part.category && b.items.reduce((s, i) => s + i.quarters, 0) + q <= 4);
+    if (host) host.items.push(p);
+    else { const b = bin(solo, {}, [p]); bins.push(b); open.push(b); }
   }
   return { bins: pairThin(bins), problems };
 }
@@ -299,8 +294,8 @@ function pairThin(bins) {
   const waiting = {};
   for (const b of bins) {
     if (b.height !== "THIN") { units.push([b]); continue; }
-    const mate = waiting[b.size + b.kind];
-    if (mate) { mate.push(b); delete waiting[b.size + b.kind]; } else units.push(waiting[b.size + b.kind] = [b]);
+    const mate = waiting[b.size];
+    if (mate) { mate.push(b); delete waiting[b.size]; } else units.push(waiting[b.size] = [b]);
   }
   for (const u of units) if (u[0].height === "THIN") {
     if (u.length === 2) { u[0].height = "BOTTOM"; u[1].height = "TOP"; }
@@ -379,7 +374,12 @@ export function topUp(boxes, items) {
       stored.qty = (stored.qty ?? 0) + take; more -= take;
       added.push({ name: stored.name, qty: take, box: box.n, bin });
     }
-    if (more || !homes.length) left.push({ ...it, qty: homes.length ? more : it.qty });
+    if (!homes.length) { left.push(it); continue; }
+    if (more) {   // over what the bins hold: still counted there, never a second bin of the same part
+      const { box, bin, stored } = homes[0], line = added.find(a => a.bin === bin);
+      stored.qty = (stored.qty ?? 0) + more;
+      if (line) line.qty += more; else added.push({ name: stored.name, qty: more, box: box.n, bin });
+    }
   }
   return { boxes: out, added, left };
 }
@@ -416,6 +416,29 @@ export function checkData(data) {
     }
   }
   return "";
+}
+
+// ---- two tabs or devices changing the boxes at once
+/** Put my change (base -> mine) on top of what someone else saved meanwhile (base -> theirs). Both keep their work; a bin whose place was taken moves to a free one. */
+export function merge(base, mine, theirs) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), byId = boxes => new Map(boxes.flatMap(b => b.bins.map(x => [x.id, { ...x, box: b.n }]))), byNo = boxes => new Map(boxes.map(b => [b.n, b]));
+  const both = (b, m, t) => Object.fromEntries([...new Set([...Object.keys(t), ...Object.keys(m)])].map(k => [k, same(m[k], b[k]) ? t[k] : m[k]]));   // field by field, mine wins
+  const combine = (b, m, t) => [...new Set([...t.keys(), ...m.keys()])].flatMap(k => {
+    if (!m.has(k)) return b.has(k) ? [] : [t.get(k)];
+    if (!b.has(k)) return [t.has(k) ? { ...t.get(k), ...m.get(k) } : m.get(k)];
+    return t.has(k) ? [both(b.get(k), m.get(k), t.get(k))] : same(m.get(k), b.get(k)) ? [] : [m.get(k)];
+  });
+  const named = boxes => new Map(boxes.map(b => [b.n, { n: b.n, name: b.name, place: b.place }]));
+  const out = combine(named(base), named(mine), named(theirs)).map(b => ({ ...b, bins: [] }));
+  const at = n => { let b = out.find(b => b.n === n); if (!b) out.push(b = { ...newBox(n), ...byNo(theirs).get(n), ...byNo(mine).get(n), bins: [] }); return b; };
+  const put = (box, bin) => { if (canPlace(box, bin)) return box.bins.push(bin); };
+  const homeless = combine(byId(base), byId(mine), byId(theirs)).filter(({ box, ...bin }) => !put(at(box), bin));
+  for (const { box, ...bin } of homeless) {
+    const spot = [at(box), ...out].flatMap(b => placesFor(b, bin).map(slot => [b, slot]))[0] ?? [at(Math.max(...out.map(b => b.n)) + 1), bin.slot];
+    spot[0].bins.push({ ...bin, slot: spot[1] });
+  }
+  for (let n = 1; out.length < MIN_BOXES; n++) at(n);
+  return out.sort((a, b) => a.n - b.n);
 }
 
 // ---- finding parts

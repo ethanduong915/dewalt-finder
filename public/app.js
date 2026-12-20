@@ -1,5 +1,5 @@
 import { BEARINGS, COLLARS, SPACERS } from "./catalog.js";
-import { MIN_BOXES, MAX_BOXES, CELLS, KINDS, THREAD_NAMES, slotName, whereInBox, labelOf, capacityOf, parseList, recognize, makeBins, placeBins, placesFor, newBox, newId, freeCells, findParts, boxCode, checkData, sideOf, inches, groupOf, familyOf, countGroups, GROUP_NAMES, LAYOUTS, isSame, topUp } from "./planner.js";
+import { MIN_BOXES, MAX_BOXES, CELLS, KINDS, THREAD_NAMES, slotName, whereInBox, labelOf, capacityOf, parseList, recognize, makeBins, placeBins, placesFor, newBox, newId, freeCells, findParts, boxCode, checkData, sideOf, inches, groupOf, familyOf, countGroups, GROUP_NAMES, LAYOUTS, isSame, topUp, merge } from "./planner.js";
 import { icon } from "./icons.js";
 
 const $ = (s, el = document) => el.querySelector(s), view = $("#view"), q = $("#q");
@@ -19,24 +19,42 @@ async function load() {
   data = body;
   document.body.classList.toggle("readonly", !data.canEdit);
 }
-async function save(boxes, message, undo = true) {
-  const before = data.boxes, wrong = checkData({ boxes });
-  if (wrong) { toast(wrong); return false; }
-  let r, body;
-  try {
-    r = await fetch("/api/boxes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev: data.rev, boxes }) });
-    body = await r.json();
-  } catch { toast("Not saved: no answer from the app. Check that it is still running and that you are online, then retry."); return false; }
-  if (r.status === 409) {
-    await load(); render();
-    toast("Not saved: the boxes were changed in another window. This page now shows the latest. Please redo your change.");
-    return false;
-  }
-  if (!r.ok) { toast("Not saved. " + body.error); return false; }
-  data = { ...data, rev: body.rev, boxes };
-  toast(message, undo && (() => save(before, "Undone", false).then(render)));
-  return true;
+let queue = Promise.resolve();
+const tabs = new BroadcastChannel("dewalt-finder");
+/** Save the boxes, one save after the other. change: the new boxes, or a function that makes them from the latest data (null: nothing to do).
+ *  If another tab or device saved first, both changes are kept. */
+function save(change, message, undo = true) {
+  const base = data.boxes;
+  return queue = queue.then(() => send(change, base, message, undo)).catch(e => { console.error(e); toast("Not saved. Reload this page and try again."); return false; });
 }
+async function send(change, base, message, undo) {
+  for (let tries = 0; tries < 4; tries++) {
+    const before = data.boxes, boxes = typeof change === "function" ? change() : before === base ? change : merge(base, change, before);
+    if (!boxes) return false;
+    const wrong = checkData({ boxes });
+    if (wrong) { toast(wrong); return false; }
+    let r, body;
+    try {
+      r = await fetch("/api/boxes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev: data.rev, boxes }) });
+      body = await r.json();
+    } catch { toast("Not saved: no answer from the app. Check that it is still running and that you are online, then retry."); return false; }
+    if (r.status === 409) { await load(); continue; }
+    if (!r.ok) { toast("Not saved. " + body.error); return false; }
+    data = { ...data, rev: body.rev, boxes };
+    tabs.postMessage(body.rev);
+    toast(message, undo && (() => save(() => merge(boxes, before, data.boxes), "Undone", false).then(render)));   // takes back this change only
+    return true;
+  }
+  toast("Not saved: someone else keeps changing the boxes. Try again in a moment.");
+  return false;
+}
+/** Show what another tab or device saved. */
+async function refresh() {
+  const rev = data.rev;
+  try { await queue; await load(); } catch { return; }
+  if (data.rev !== rev) render();
+}
+tabs.onmessage = refresh;
 let toastTimer;
 function toast(text, undo) {
   const t = $("#toast");
@@ -75,7 +93,7 @@ function map(box, { edit = false, hits = [], gray = false } = {}) {
 /** How full a bin is, as a thin bar. */
 function level(b) {
   const cap = capacityOf(b)?.count, have = b.items.reduce((s, i) => s + (i.qty ?? 0), 0);
-  return cap && have ? `<i class="level ${have > cap ? "over" : ""}" title="${have} of about ${cap}"><i style="width:${Math.min(100, have / cap * 100)}%"></i></i>` : "";
+  return cap && have ? `<i class="level" title="${have} of about ${cap}"><i style="width:${Math.min(100, have / cap * 100)}%"></i></i>` : "";
 }
 const chips = (bins, link) => [...countGroups(bins)].map(([g, n]) => `<${link ? `a href="#find/${encodeURIComponent(g)}"` : "span"} class="chip ${familyOf(g)}">${icon(g)}${esc(g)} <b>${n}</b></${link ? "a" : "span"}>`).join("");
 const boxInfo = b => [b.name, b.place].filter(Boolean).map(esc).join(" · ");
@@ -162,7 +180,7 @@ function binEditor(box, bin) {
     ${cap ? `<div class="row" style="margin-top:8px">${bin.kind === "bolt" ? `<select data-f="layout" aria-label="Bolt layout">${options(Object.entries(LAYOUTS), bin.layout ?? "OPEN")}</select>` : ""}
       ${(bin.layout ?? "OPEN") === "OPEN" ? `<label class="tick"><input type="checkbox" data-f="notch" ${bin.notch ? "checked" : ""}> Notch for a thin divider</label>` : ""}</div>` : ""}
     ${bin.kind === "unsorted" ? '<p class="bad" style="margin-top:10px">Not sorted yet, so this prints as a blank red bin. Pick a type above to give it a proper one.</p>' : ""}
-    ${cap ? `<p style="margin-top:10px">${cap.count ? `Holds about <b>${cap.count}</b>${have ? `, you have ${have}.` : "."}${have > cap.count ? ' <span class="bad">Too many for this bin.</span>' : ""}` : `<span class="bad">This part does not fit this bin: ${cap.why}.</span>`}</p>` : ""}
+    ${cap ? `<p style="margin-top:10px">${cap.count ? `Holds about <b>${cap.count}</b>${have ? `, you have ${have}.` : "."}${have > cap.count ? ' Keep the rest in its packs, or pick a bigger bin.' : ""}` : `<span class="bad">This part does not fit this bin: ${cap.why}.</span>`}</p>` : ""}
     <div class="parts">${bin.items.map((it, i) => `<div class="part" data-i="${i}">
       <input data-item="name" value="${esc(it.name)}" maxlength="300" aria-label="Part name" placeholder="Part name"><input type="number" min="0" data-item="qty" value="${it.qty ?? ""}" aria-label="Quantity" placeholder="Qty"><button data-act="delitem" data-i="${i}" aria-label="Remove ${esc(it.name) || "part"}">✕</button>
       <div class="more"><input data-item="pn" value="${esc(it.pn)}" maxlength="300" aria-label="Part number" placeholder="Part number"><input data-item="note" value="${esc(it.note)}" maxlength="300" aria-label="Note" placeholder="Note">${bin.kind === "plain" && bin.size === "SMALL" ? `<select data-item="quarters" aria-label="Share of the bin">${options([[4, "Whole bin"], [3, "¾ of the bin"], [2, "½ of the bin"], [1, "¼ of the bin"]], it.quarters ?? 4)}</select>` : ""}</div></div>`).join("")}
@@ -173,7 +191,13 @@ function binEditor(box, bin) {
 }
 
 // ---- importing a list
+/** Where a list item already is, as "box 2, A3". */
+const stored = it => { for (const b of data.boxes) for (const x of b.bins) if (x.items.some(s => isSame(it, x, s))) return `box ${b.n}, ${slotName(x)}`; };
 function draftPlan() {
+  if (draft.mode === "import") for (const it of draft.items) {   // also when another tab stored it after this list was read
+    const at = !it.found && stored(it);
+    if (at) Object.assign(it, { found: true, use: false, why: `Already in ${at}, so it is not added again. Use Add purchases if this is new stock.` });
+  }
   const items = draft.items.filter(i => i.use), top = draft.mode === "buy" ? topUp(data.boxes, items) : { boxes: data.boxes, added: [], left: items };
   const { bins, problems } = makeBins(top.left, draft.options);
   return { ...placeBins(top.boxes, bins, draft.options), bins: bins.flat(), problems, added: top.added };
@@ -190,17 +214,19 @@ function pageImport(mode) {
     return;
   }
   const plan = draftPlan(), o = draft.options, look = draft.items.filter(i => i.why).length, red = draft.items.filter(i => i.use && i.kind === "unsorted").length, changed = plan.boxes.filter(b => b.bins.some(x => x.isNew)), extra = plan.boxes.length - data.boxes.length;
+  const total = b => b.items.reduce((s, i) => s + (i.qty ?? 0), 0), over = [...plan.bins, ...new Set(plan.added.map(a => a.bin))].filter(b => capacityOf(b) && total(b) > capacityOf(b).count);
   view.innerHTML = `<h1>Check the list</h1>
     <p class="soft">${plural(draft.items.length, "part")} read.${look ? ` ${look} ${look === 1 ? "is" : "are"} worth a look, at the top of the table.` : ""}${red ? ` <b class="bad">${red} not sorted, so ${red === 1 ? "it gets a red bin" : "they get red bins"}.</b>` : ""}</p>
     <div class="panel row end">
       <label class="field">Extra room for more parts<select data-o="spare">${options([[0, "None"], [10, "10%"], [25, "25%"], [50, "50%"], [100, "Double"]], o.spare)}</select></label>
       <label class="field">Places left empty in each box<select data-o="reserve">${options([0, 1, 2, 3, 4, 5, 6].map(n => [n, n]), o.reserve)}</select></label>
-      <label class="tick"><input type="checkbox" data-o="thin" ${o.thin ? "checked" : ""}> Stack thin bins where they hold enough</label>
+      <label class="tick"><input type="checkbox" data-o="thin" ${o.thin ? "checked" : ""}> Thin bins, two stacked in one place (not for plain bins)</label>
       <label class="tick"><input type="checkbox" data-o="together" ${o.together ? "checked" : ""}> Start each kind of part in its own box</label>
     </div>
     ${plan.added.length ? `<h2>Added to bins you have</h2><ul class="adds">${plan.added.map(a => `<li><b>+${a.qty}</b> ${esc(a.name)} <span class="soft">Box ${a.box}, ${slotName(a.bin)}${capacityOf(a.bin) ? "" : ". Check that it still fits"}</span></li>`).join("")}</ul>` : ""}
     <h2>${plural(plan.bins.length, "new bin")} in ${plural(changed.length, "box")}${extra ? `, ${extra} of them new` : ""}</h2>
     ${plan.unplaced.length ? `<p class="bad">${plural(plan.unplaced.length, "bin")} did not fit in ${MAX_BOXES} boxes. Leave fewer empty places, use thin bins, or untick some parts.</p>` : ""}
+    ${over.length ? `<details><summary>${plural(over.length, "part")} ${over.length === 1 ? "is" : "are"} more than one bin holds. Each still gets one bin, and the rest stays in its packs.</summary><ul class="adds">${over.map(b => `<li>${esc(labelOf(b))} <span class="soft">holds about ${capacityOf(b).count}, you have ${total(b)}</span></li>`).join("")}</ul></details>` : ""}
     ${plan.problems.map(p => `<p class="bad">${esc(p)}</p>`).join("")}
     <div class="row"><button class="main" data-act="place" ${(plan.bins.length || plan.added.length) && !plan.unplaced.length ? "" : "disabled"}>Put them in the boxes</button><button data-act="cancelimport">Cancel</button></div>
     <div class="boxes">${changed.map(b => `<div class="tile"><b>Box ${b.n}</b><div class="soft">${esc(b.name)}</div>${map(b, { hits: b.bins.filter(x => x.isNew).map(x => x.id) })}</div>`).join("")}</div>
@@ -214,13 +240,13 @@ function readList(text) {
   if (!items.length) return toast("No parts found in that. It needs one part per row.");
   if (items.length > 1000) return toast(`That list has ${items.length} parts. Import at most 1000 at a time.`);
   const mode = location.hash === "#buy" ? "buy" : "import";
-  const stored = it => { for (const b of data.boxes) for (const x of b.bins) if (x.items.some(s => isSame(it, x, s))) return `box ${b.n}, ${slotName(x)}`; };
   const cut = s => (s ?? "").slice(0, 300);
   draft = { mode, options: { spare: 25, reserve: 2, thin: false, together: false }, items: items.map(i => {
-    const r = recognize(i), at = stored({ ...i, ...r }), dup = at && mode === "import";
-    return { ...i, name: cut(i.name), note: cut(i.note), pn: cut(i.pn), category: cut(r.category ?? i.category), kind: r.kind, spec: r.spec, size: r.size ?? i.size, use: !dup,
-      why: dup ? `Already in ${at}, so it is not added again. Use Add purchases if this is new stock.` : at ? (i.qty == null ? "No quantity, so it adds one." : "") : r.note || (i.qty == null ? "No quantity, so it gets room for one." : "") };
+    const r = recognize(i), at = mode === "buy" && stored({ ...i, ...r });
+    return { ...i, name: cut(i.name), note: cut(i.note), pn: cut(i.pn), category: cut(r.category ?? i.category), kind: r.kind, spec: r.spec, size: r.size ?? i.size, use: true,
+      why: at ? (i.qty == null ? "No quantity, so it adds one." : "") : r.note || (i.qty == null ? "No quantity, so it gets room for one." : "") };
   }) };
+  draftPlan();   // marks what is stored already
   draft.items.sort((a, b) => (b.kind === "unsorted") - (a.kind === "unsorted") || !!b.why - !!a.why);
   pageImport(mode);
   scrollTo(0, 0);
@@ -241,7 +267,21 @@ function pagePrint() {
 
 // ---- which page to show
 const asked = () => { try { return decodeURIComponent(location.hash.slice(6)); } catch { return ""; } };
+let shown;   // the address of the page on screen
+/** Draw the page. A field you are in keeps the cursor and what you typed. */
 function render() {
+  const el = document.activeElement, part = el.closest(".part"), f = ["item", "f", "box"].find(k => el.dataset[k]);
+  const mark = location.hash === shown && view.contains(el) && (el.id ? "#" + el.id : f && !el.closest("tr") && `${part ? `.part[data-i="${part.dataset.i}"] ` : ""}[data-${f}="${el.dataset[f]}"]`);
+  const typed = mark && /^(text|number|textarea)$/.test(el.type) && el.value !== el.defaultValue ? el.value : null;
+  draw();
+  shown = location.hash;
+  const now = mark && $(mark);
+  if (!now) return;
+  now.focus({ preventScroll: true });
+  if (typed != null) { now.value = typed; now.dataset.kept = 1; }
+}
+document.addEventListener("focusout", e => { if (e.target.dataset?.kept && e.target.isConnected) e.target.dispatchEvent(new Event("change", { bubbles: true })); });   // the browser does not report text that we put back
+function draw() {
   const [page, a, b] = location.hash.slice(1).split("/");
   document.querySelectorAll("nav a").forEach(l => l.hash === "#" + (page || "boxes") ? l.setAttribute("aria-current", "page") : l.removeAttribute("aria-current"));
   if (page === "find") pageFind(asked());
@@ -258,7 +298,7 @@ q.addEventListener("input", () => {
 });
 q.addEventListener("keydown", e => { if (e.key === "Enter") $(".hits a")?.focus(); });
 addEventListener("keydown", e => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); q.focus(); } });
-addEventListener("focus", async () => { const rev = data.rev; try { await load(); } catch { return; } if (data.rev !== rev) render(); });   // show changes made in another window
+addEventListener("focus", refresh);
 
 // ---- buttons
 function download(name, text) {
@@ -302,9 +342,13 @@ const actions = {
   read: () => readList($("#paste").value),
   openlist: () => $("#listfile").click(),
   cancelimport: () => { const { mode } = draft; draft = null; pageImport(mode); },
-  async place() {
-    const plan = draftPlan();
-    if (!await save(plan.boxes.map(b => ({ ...b, bins: b.bins.map(({ isNew, ...bin }) => bin) })), [plan.added.length && `${plural(plan.added.length, "bin")} topped up`, plan.bins.length && `${plural(plan.bins.length, "bin")} added`].filter(Boolean).join(", "))) return;
+  async place(el) {
+    el.disabled = true;
+    const plan = draftPlan(), make = () => {
+      const now = draftPlan();
+      return (now.bins.length || now.added.length) && !now.unplaced.length ? now.boxes.map(b => ({ ...b, bins: b.bins.map(({ isNew, ...bin }) => bin) })) : null;
+    };
+    if (!await save(make, [plan.added.length && `${plural(plan.added.length, "bin")} topped up`, plan.bins.length && `${plural(plan.bins.length, "bin")} added`].filter(Boolean).join(", "))) return render();
     draft = null;
     location.hash = "boxes";
   },
@@ -320,6 +364,7 @@ document.addEventListener("click", e => { const el = e.target.closest("[data-act
 // ---- changed fields
 const whole = v => v === "" ? null : Math.max(0, Math.round(+v) || 0);
 document.addEventListener("change", async e => {
+  delete e.target.dataset.kept;
   const el = e.target, d = el.dataset, value = el.type === "checkbox" ? el.checked : el.value;
   if (el.type === "file") {
     const text = await el.files[0]?.text(); el.value = "";
@@ -330,7 +375,7 @@ document.addEventListener("change", async e => {
     if (await save(next.boxes, "Backup opened")) render();
   } else if (d.box) {
     const boxes = copyBoxes(); boxBy(here(), boxes)[d.box] = value.trim();
-    await save(boxes, "Saved");
+    if (await save(boxes, "Saved")) render();
   } else if (d.made) changeBin(d.made, b => { b.made = true; }, "Ticked off as printed");
   else if (d.o) { draft.options[d.o] = el.type === "checkbox" ? value : +value; pageImport(draft.mode); $(`[data-o="${d.o}"]`).focus(); }
   else if (el.closest("tr[data-i]")) {

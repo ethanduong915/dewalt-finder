@@ -53,7 +53,6 @@ label.tick { display: inline-flex; align-items: center; gap: 7px; }
 .gray .cell.hit { background: var(--hit); box-shadow: none; }
 .level { position: absolute; left: 8%; right: 8%; bottom: 5%; height: 1.1cqw; border-radius: 1cqw; background: color-mix(in srgb, var(--fam) 25%, transparent); overflow: hidden; }
 .level i { display: block; height: 100%; background: var(--fam); }
-.level.over i { background: var(--unsorted); }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 99px; font-size: 13px; color: var(--text); text-decoration: none; background: color-mix(in srgb, var(--fam) 15%, var(--panel)); }
