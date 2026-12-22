@@ -8,9 +8,9 @@ const bolt = (thread, inches, head = "SOCKET") => ({ thread, length: inches * 25
 for (const [kind, spec, size, height, count, side, options = { notch: true }] of [   // the older spacer counts were taken with the notch
   ["bearing", { bearing: "HEX_0500_OD1125" }, "SMALL", "FULL", 16], ["bearing", { bearing: "HEX_0500_OD1125" }, "LARGE", "FULL", 46],
   ["bearing", { bearing: "HEX_0500_OD1125" }, "SMALL", "BOTTOM", 0],
-  ["bearing", { bearing: "ROUND_0250_OD0625" }, "SMALL", "BOTTOM", 53], ["bearing", { bearing: "ROUND_0250_OD0625" }, "LARGE", "BOTTOM", 117],
+  ["bearing", { bearing: "ROUND_0250_OD0625" }, "SMALL", "BOTTOM", 54], ["bearing", { bearing: "ROUND_0250_OD0625" }, "LARGE", "BOTTOM", 117],
   ["collar", { collar: "REV_21_1912" }, "SMALL", "FULL", 8], ["collar", { collar: "REV_21_1912" }, "LARGE", "FULL", 20],
-  ["collar", { collar: "WCP_0795" }, "SMALL", "BOTTOM", 42], ["collar", { collar: "WCP_0795" }, "LARGE", "BOTTOM", 90],
+  ["collar", { collar: "WCP_0795" }, "SMALL", "BOTTOM", 42], ["collar", { collar: "WCP_0795" }, "LARGE", "BOTTOM", 91],
   ["bolt", bolt("N10_32", 1), "LARGE", "FULL", 215, "LONG", { layout: "FIT" }], ["bolt", bolt("Q_20", 1.5, "BUTTON"), "LARGE", "FULL", 62, "LONG", { layout: "DIVIDERS" }],
   ["bolt", bolt("N10_32", .75), "SMALL", "FULL", 126, "SHORT", {}], ["bolt", bolt("Q_20", 1, "FLAT"), "SMALL", "FULL", 19, "LONG", { layout: "DIVIDERS" }],
   ["bolt", bolt("N10_32", 1), "SMALL", "FULL", 96, "SHORT", { notch: true }], ["bolt", bolt("M5", 1), "SMALL", "BOTTOM", 31, "LONG", {}],

@@ -174,8 +174,8 @@ function pageBox(n, id) {
     <div class="row end"><h1 style="margin-right:8px">${title(box)}</h1>
       ${data.canEdit ? `<label class="field">Name<input data-box="name" value="${esc(box.name)}" maxlength="100" placeholder="Box ${box.n}"></label>
       <label class="field">Where it is kept<input data-box="place" value="${esc(box.place)}" maxlength="100" placeholder="Shelf 2"></label>
-      <button data-act="delbox" ${fewest || box.bins.length ? "disabled" : ""}>Remove this box</button>
-      ${fewest || box.bins.length ? `<small class="soft">${box.bins.length ? "Empty it to remove it." : `Keep at least ${MIN_BOXES} boxes.`}</small>` : ""}` : `<span class="soft">${boxInfo(box)}</span>`}</div>
+      <button data-act="delbox" ${fewest ? "disabled" : ""}>Remove this box</button>
+      ${fewest ? `<small class="soft">Keep at least ${MIN_BOXES} boxes.</small>` : ""}` : `<span class="soft">${boxInfo(box)}</span>`}</div>
     <div class="detail"><div>${map(box, { edit: true, hits: [picked] })}
       <p class="soft" style="margin-top:8px"><small>Seen from the handle side with the lid open. A is the back row by the hinge, B the row nearest you, and C1 and C2 sit beside the handle.</small></p></div>
       <section class="panel" aria-label="Bin">${bin ? (data.canEdit ? binEditor(box, bin) : binInfo(bin)) : `<b>Pick a place in the box</b><p class="soft" style="margin:4px 0 0">${data.canEdit ? "Click a bin to see or change it, or an empty place to add one." : "Tap a bin to see what is in it."}</p>`}</section></div>`;
@@ -422,7 +422,11 @@ const actions = {
     boxes.push(newBox(n)); boxes.sort((a, b) => a.n - b.n);
     if (await save(boxes, `Box ${n} added`)) render();
   },
-  async delbox() { const n = here(); if (await save(copyBoxes().filter(b => b.n !== n), `Box ${n} removed`)) location.hash = "boxes"; },
+  async delbox() {
+    const n = here(), box = boxBy(n);
+    if (box.bins.length && !confirm(`Remove ${titleOf(box, data.boxes)} and the ${plural(box.bins.length, "bin")} in it? You can undo this right after.`)) return;
+    if (await save(copyBoxes().filter(b => b.n !== n), `Box ${n} removed`)) location.hash = "boxes";
+  },
   async delbin() {
     const boxes = copyBoxes(), box = boxBy(here(), boxes);
     box.bins = box.bins.filter(b => b.id !== picked);
