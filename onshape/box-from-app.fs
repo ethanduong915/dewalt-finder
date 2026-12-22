@@ -122,8 +122,19 @@ function buildBin(context is Context, id is Id, b is map, definition is map)
         Fast::dewaltSpacerBin(context, id, mergeMaps(shelf, { "divideLeftover" : false, "spacerPart" : b.p as Fast::SpacerPart, "orientation" : Fast::SpacerOrientation.AUTO,
                         "labelOverride" : "", "labelQty" : true, "addPartNumber" : true }));
     else
-        Fast::dewaltFastenerBin(context, id, mergeMaps(shelf, { "thread" : b.t as Fast::ThreadSize, "headStyle" : b.e as Fast::HeadStyle, "boltLength" : b.l * millimeter, "boltLayout" : (b.f is string ? b.f : "OPEN") as Fast::BoltLayout,
-                        "description" : "", "labelQty" : false, "insertHole" : true, "insertType" : Fast::InsertType.HEAT_SET, "insertHoleOverride" : 0 * inch, "headEnd" : Fast::ShelfEnd.LEFT }));
+    {
+        const bolt = mergeMaps(shelf, { "thread" : b.t as Fast::ThreadSize, "headStyle" : b.e as Fast::HeadStyle, "boltLength" : b.l * millimeter, "boltLayout" : (b.f is string ? b.f : "OPEN") as Fast::BoltLayout,
+                    "description" : "", "labelQty" : false, "insertHole" : true, "insertType" : Fast::InsertType.HEAT_SET, "insertHoleOverride" : 0 * inch, "headEnd" : Fast::ShelfEnd.LEFT });
+        var built = false;
+        try silent
+        {
+            Fast::dewaltFastenerBin(context, id + "shelf", bolt);
+            built = true;
+        }
+        // a long bolt in a small cup: the shelf has room for the sample bolt only without the insert hole (the app counts it that way too)
+        if (!built)
+            Fast::dewaltFastenerBin(context, id + "noInsert", mergeMaps(bolt, { "insertHole" : false }));
+    }
 }
 
 /** Turn a bin to suit its place, move it there and put the place in front of its name. */

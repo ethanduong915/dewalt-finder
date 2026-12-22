@@ -71,9 +71,9 @@ export enum BinHeight
 // Thin bins: a bottom half and a top half interlock into the outline of one full cup, so a pair drops into the same slot.
 // The bottom carries a lip above its contents; the top has a foot that drops inside it and seats on a 45-degree cone,
 // which centres the pair, carries the weight and prints without supports.
-const LIP = 1.6 * millimeter;         // lip thickness
+const LIP = 1.2 * millimeter;         // lip thickness
 const FOOT = 2 * millimeter;          // straight part of the foot, inside the lip
-const STACK_GAP = 0.3 * millimeter;   // clearance per side between foot and lip
+const STACK_GAP = 0.15 * millimeter;  // clearance per side between foot and lip
 const STACK_EASE = 0.2 * millimeter;  // foot hangs this far above the lower bin's contents; the cone takes the load
 const DIVIDER = 1.2 * millimeter;     // divider thickness
 const DIVIDER_SLOT = 1.6 * millimeter;
