@@ -3,7 +3,7 @@
 import { CUPS, BEARINGS, COLLARS, THREADS, SPACERS } from "./catalog.js";
 
 const IN = 25.4, K = 2 - Math.SQRT2, COS45 = Math.SQRT1_2;
-const LIP = 1.6, FOOT = 2, STACK_GAP = 0.3, STACK_EASE = 0.2, WALL = 1.6, FLOOR = 2, TEXT_MARGIN = 2, MIN_CHANNEL = 14;
+const LIP = 1.2, FOOT = 2, STACK_GAP = 0.15, STACK_EASE = 0.2, WALL = 1.6, FLOOR = 2, TEXT_MARGIN = 2, MIN_CHANNEL = 14;
 export const SPLIT = 24.2;   // height of the bottom half of a thin pair
 
 /** Cup outline for a size (SMALL, LARGE) and height (FULL, BOTTOM, TOP). */
@@ -100,7 +100,7 @@ function hollowBin(o, size, height, side, { layout = "OPEN", notch = false }) {
     endIns = Math.max(2, cav.corner - TEXT_MARGIN - 4);
   }
   const need = 2 * endSlot + headL + shankL + (o.insert ? o.insert + 6 + endIns - endSlot : 0);
-  if (need > cav.len) return { count: 0, why: "too long for the sample shelf" };
+  if (need > cav.len) return o.insert ? hollowBin({ ...o, insert: 0 }, size, height, side, { layout, notch }) : { count: 0, why: "too long for the sample shelf" };   // Onshape leaves the insert hole out then
   if (shelf > cav.dep - 15) return { count: 0, why: "shelf too wide" };
   const off = height === "BOTTOM" ? Math.max(0.5, headPocket - groove + 0.2) : 0.5;
   if (H < off + Math.max(leg + 3, groove + 1) + FLOOR) return { count: 0, why: "too thick for this bin height" };
